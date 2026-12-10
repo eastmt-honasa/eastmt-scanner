@@ -44,7 +44,7 @@
   var qs=new URLSearchParams(location.search),TOKEN=qs.get('t')||'',BACK=qs.get('back')||'';
   var v=document.getElementById('v'),ov=document.getElementById('ov'),ctx=ov.getContext('2d');
   var countEl=document.getElementById('count'),hintEl=document.getElementById('hint'),chips=document.getElementById('chips'),doneB=document.getElementById('done');
-  var seen={},accepted=[],track=null,det=null,zx=null,candidates=[],lastCand=0,running=true;
+  var seen={},accepted=[],track=null,det=null,poly=false,zx=null,candidates=[],lastCand=0,running=true;
   var grab=document.createElement('canvas'),gctx=grab.getContext('2d',{willReadFrequently:true});
 
   function eanOk(e){if(!/^[0-9]{8}$|^[0-9]{12,13}$/.test(e))return false;if(e.length===12)e='0'+e;var s=0,n=e.length;for(var i=0;i<n-1;i++){var d=+e[n-2-i];s+=i%2===0?d*3:d;}return (10-s%10)%10===+e[n-1];}
@@ -57,6 +57,8 @@
     var c=document.createElement('span');c.className='chip';c.textContent='✓ '+e.slice(-6);chips.appendChild(c);}
   function hit(raw,box){var e=norm(raw);if(!e||!eanOk(e))return;var s=seen[e]||(seen[e]={hits:0});s.hits++;s.box=box;s.at=Date.now();
     if(s.hits>=2||/^890/.test(e))accept(e);}
+  function hitP(raw,box,L){var e=norm(raw);if(!e||!eanOk(e))return;if(L<200){smallP=Date.now();return;}var s=seen[e]||(seen[e]={hits:0});s.hits++;s.box=box;s.at=Date.now();if(s.hits>=3)accept(e);}
+  var smallP=0;
 
   function layout(){var r=v.getBoundingClientRect();ov.width=r.width*devicePixelRatio;ov.height=r.height*devicePixelRatio;}
   function toScreen(b){var vw=v.videoWidth,vh=v.videoHeight,W=ov.width,H=ov.height;if(!vw)return null;var s=Math.max(W/vw,H/vh),ox=(W-vw*s)/2,oy=(H-vh*s)/2;
@@ -95,19 +97,24 @@
   var zc=document.createElement('canvas'),zctx=zc.getContext('2d');
   async function loop(){if(!running)return;var vw=v.videoWidth,vh=v.videoHeight;
     if(vw){try{
-      if(det){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox;hit(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height});});}
+      if(det&&poly){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox,cp=x.cornerPoints||[],L=cp.length>1?Math.hypot(cp[1].x-cp[0].x,cp[1].y-cp[0].y):Math.max(b.width,b.height);hitP(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height},L);});
+        var cs=candidates.slice(0,4);for(var ci=0;ci<cs.length;ci++){var cb=cs[ci],sc=Math.min(3,Math.max(1,900/Math.max(cb.w,cb.h)));zc.width=Math.round(cb.w*sc);zc.height=Math.round(cb.h*sc);zctx.drawImage(v,cb.x,cb.y,cb.w,cb.h,0,0,zc.width,zc.height);
+          var rr=await det.detect(zc);rr.forEach(function(x){var b=x.boundingBox,cp=x.cornerPoints||[],L=cp.length>1?Math.hypot(cp[1].x-cp[0].x,cp[1].y-cp[0].y):Math.max(b.width,b.height);hitP(x.rawValue,{x:cb.x+b.x/sc,y:cb.y+b.y/sc,w:b.width/sc,h:b.height/sc},L);});}}
+      else if(det){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox;hit(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height});});}
       else if(zx){var q=Math.min(1,1280/Math.max(vw,vh));grab.width=Math.round(vw*q);grab.height=Math.round(vh*q);gctx.drawImage(v,0,0,grab.width,grab.height);zxTry(grab,function(a,b2,c2,d2){return {x:a/q,y:b2/q,w:(c2-a)/q,h:(d2-b2)/q};});
         candidates.slice(0,6).forEach(function(b){var s=Math.min(3,Math.max(1,700/Math.max(b.w,b.h)));zc.width=Math.round(b.w*s);zc.height=Math.round(b.h*s);zctx.drawImage(v,b.x,b.y,b.w,b.h,0,0,zc.width,zc.height);
           var mp=function(a,b2,c2,d2){return {x:b.x+a/s,y:b.y+b2/s,w:(c2-a)/s,h:(d2-b2)/s};};
           if(!zxTry(zc,mp)){var r=document.createElement('canvas');r.width=zc.height;r.height=zc.width;var rx=r.getContext('2d');rx.translate(r.width,0);rx.rotate(Math.PI/2);rx.drawImage(zc,0,0);
             var H=zc.height;zxTry(r,function(a,b2,c2,d2){return {x:b.x+b2/s,y:b.y+(H-c2)/s,w:(d2-b2)/s,h:(c2-a)/s};});}});}
-      if(Date.now()-lastCand>1500){lastCand=Date.now();candidates=findBars(v,vw,vh);}
+      if(Date.now()-lastCand>(poly?800:1500)){lastCand=Date.now();candidates=findBars(v,vw,vh);}
     }catch(e){}}
-    setTimeout(loop,det?150:350);}
+    setTimeout(loop,poly?60:(det?150:350));}
 
   async function start(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('This browser cannot open the camera. Please use Chrome.');return;}
     var ua=navigator.userAgent,hasDet=false;if('BarcodeDetector' in window){try{var f0=await BarcodeDetector.getSupportedFormats();hasDet=f0.indexOf('ean_13')>=0;}catch(e){}}
     var notChrome=/Android/.test(ua)&&(!/Chrome\/\d/.test(ua)||/SamsungBrowser|OPR|EdgA|UCBrowser|MiuiBrowser|HeyTap|VivoBrowser|OppoBrowser|YaBrowser|Firefox|; wv\)/.test(ua));
+    if(!hasDet){msg('Loading reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https:/'+'/cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);});
+      try{if(window.BarcodeDetectionAPI){var pd=new BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});await pd.detect(new ImageData(8,8));det=pd;poly=true;hasDet=true;}}catch(e){det=null;poly=false;}msg('');}
     if(!hasDet&&notChrome&&qs.get('stay')!=='1'){var go=await new Promise(function(ok){var d=document.createElement('div');d.id='chr';
       d.style.cssText='position:fixed;inset:0;background:#111;color:#fff;z-index:99;display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center;font-size:18px';
       d.innerHTML='<div style="font-size:22px;font-weight:bold;margin-bottom:12px">Open in Chrome for fast scanning</div><div style="margin-bottom:24px;color:#ccc">This browser reads barcodes very slowly. Chrome reads many packs at once, even tilted ones.</div>'+
@@ -124,11 +131,12 @@
       document.getElementById('zoomRow').style.display='flex';z.oninput=function(){track.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){});};}
     var tb=document.getElementById('torch'),on=false;if(!caps.torch)tb.style.display='none';
     tb.onclick=function(){on=!on;track.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.style.background=on?'#b7791f':'#333';};
-    if('BarcodeDetector' in window){try{var f=await BarcodeDetector.getSupportedFormats();var ff=['ean_13','ean_8','upc_a','upc_e'].filter(function(x){return f.indexOf(x)>=0;});if(ff.length)det=new BarcodeDetector({formats:ff});}catch(e){det=null;}}
+    if(!det&&'BarcodeDetector' in window){try{var f=await BarcodeDetector.getSupportedFormats();var ff=['ean_13','ean_8','upc_a','upc_e'].filter(function(x){return f.indexOf(x)>=0;});if(ff.length)det=new BarcodeDetector({formats:ff});}catch(e){det=null;}}
     if(!det){msg('Loading backup reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);});
       if(window.ZXing){var h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);zx=new ZXing.MultiFormatReader();zx.setHints(h);
         msg('This phone reads one barcode at a time – move slowly over each pack.');setTimeout(function(){msg('');},3500);}
       else msg('Could not load the barcode reader. Check internet and reload.');}
+    var eg=document.createElement('div');eg.style.cssText='position:fixed;right:6px;bottom:2px;font-size:10px;color:#bbb;z-index:50';eg.textContent='Scanner v4 · '+(poly?'reader B':(det?'reader A':'reader C'));document.body.appendChild(eg);
     try{if(navigator.wakeLock)navigator.wakeLock.request('screen');}catch(e){}
     requestAnimationFrame(draw);loop();}
 
@@ -142,7 +150,7 @@
     try{track&&track.stop();}catch(e){}
     if(BACK&&TOKEN){location.href=BACK+(BACK.indexOf('?')>=0?'&':'?')+'ls='+encodeURIComponent(TOKEN)+'&e='+accepted.join('.');}
     else{var s=document.getElementById('sent');s.style.display='flex';s.innerHTML='<div><b>'+accepted.length+' barcodes read</b><br><br>'+accepted.join('<br>')+'</div>';}};
-  window.__test={seen:function(){return seen;},accepted:function(){return accepted;},cand:function(){return candidates;},zx:function(){return !!zx;},det:function(){return !!det;},try1:function(){grab.width=v.videoWidth;grab.height=v.videoHeight;gctx.drawImage(v,0,0);return zxTry(grab,function(a,b,c,d){return {x:a,y:b,w:c-a,h:d-b};});}};
+  window.__test={seen:function(){return seen;},accepted:function(){return accepted;},cand:function(){return candidates;},zx:function(){return !!zx;},det:function(){return !!det;},poly:function(){return poly;},try1:function(){grab.width=v.videoWidth;grab.height=v.videoHeight;gctx.drawImage(v,0,0);return zxTry(grab,function(a,b,c,d){return {x:a,y:b,w:c-a,h:d-b};});}};
   start();
 })();
 </script>
