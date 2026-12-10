@@ -57,7 +57,8 @@
     var c=document.createElement('span');c.className='chip';c.textContent='✓ '+e.slice(-6);chips.appendChild(c);}
   function hit(raw,box){var e=norm(raw);if(!e||!eanOk(e))return;var s=seen[e]||(seen[e]={hits:0});s.hits++;s.box=box;s.at=Date.now();
     if(s.hits>=2||/^890/.test(e))accept(e);}
-  function hitP(raw,box,L){var e=norm(raw);if(!e||!eanOk(e))return;if(L<200){smallP=Date.now();return;}var s=seen[e]||(seen[e]={hits:0});s.hits++;s.box=box;s.at=Date.now();if(s.hits>=3)accept(e);}
+  function twin(e){var t=e.slice(-9);return accepted.some(function(a){return a!==e&&a.slice(-9)===t;});}
+  function hitP(raw,box,L){var e=norm(raw);if(!e||!eanOk(e))return;if(L<200){smallP=Date.now();return;}var s=seen[e]||(seen[e]={hits:0});s.hits++;s.box=box;s.at=Date.now();if(twin(e))return;if(s.hits>=(/^890/.test(e)?3:6))accept(e);}
   var smallP=0;
 
   function layout(){var r=v.getBoundingClientRect();ov.width=r.width*devicePixelRatio;ov.height=r.height*devicePixelRatio;}
@@ -94,27 +95,40 @@
       var span=(last-first)/s;if(tr>=20&&span>0&&tr/span>=0.08&&tr>best)best=tr;});return best>=20;}catch(e){return false;}}
   function zxTry(src,map){try{var res=zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(src))));var pts=res.getResultPoints()||[],xs=pts.map(function(p){return p.getX();}),ys=pts.map(function(p){return p.getY();});
       var b=xs.length?map(Math.min.apply(null,xs),Math.min.apply(null,ys)-20,Math.max.apply(null,xs),Math.max.apply(null,ys)+20):null;hit(res.getText(),b);return true;}catch(e){return false;}}
-  var zc=document.createElement('canvas'),zctx=zc.getContext('2d');
+  var zc=document.createElement('canvas'),zctx=zc.getContext('2d',{willReadFrequently:true});
+  var ST={n:0,err:0,to:0,ms:0,last:''};window.__stat=ST;
+  function pdet(img){var t=Date.now();return Promise.race([det.detect(img),new Promise(function(ok,no){setTimeout(function(){no(new Error('timeout'));},3000);})]).then(function(r){ST.ms=Date.now()-t;ST.fail=0;return r;},function(e){ST.fail=(ST.fail||0)+1;if(/timeout/.test(e.message))ST.to++;if(ST.fail>=4)toBackup();throw e;});}
+  function pres(x,ox,oy,sc){var b=x.boundingBox,cp=x.cornerPoints||[],L=cp.length>1?Math.hypot(cp[1].x-cp[0].x,cp[1].y-cp[0].y):Math.max(b.width,b.height);hitP(x.rawValue,{x:ox+b.x/sc,y:oy+b.y/sc,w:b.width/sc,h:b.height/sc},L);}
+  async function toBackup(){if(!poly)return;poly=false;det=null;eng='C';await loadZx();}
+
   async function loop(){if(!running)return;var vw=v.videoWidth,vh=v.videoHeight;
     if(vw){try{
-      if(det&&poly){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox,cp=x.cornerPoints||[],L=cp.length>1?Math.hypot(cp[1].x-cp[0].x,cp[1].y-cp[0].y):Math.max(b.width,b.height);hitP(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height},L);});
-        var cs=candidates.slice(0,4);for(var ci=0;ci<cs.length;ci++){var cb=cs[ci],sc=Math.min(3,Math.max(1,900/Math.max(cb.w,cb.h)));zc.width=Math.round(cb.w*sc);zc.height=Math.round(cb.h*sc);zctx.drawImage(v,cb.x,cb.y,cb.w,cb.h,0,0,zc.width,zc.height);
-          var rr=await det.detect(zc);rr.forEach(function(x){var b=x.boundingBox,cp=x.cornerPoints||[],L=cp.length>1?Math.hypot(cp[1].x-cp[0].x,cp[1].y-cp[0].y):Math.max(b.width,b.height);hitP(x.rawValue,{x:cb.x+b.x/sc,y:cb.y+b.y/sc,w:b.width/sc,h:b.height/sc},L);});}}
+      if(det&&poly){var q=Math.min(1,1280/Math.max(vw,vh)),gw=Math.round(vw*q),gh=Math.round(vh*q);grab.width=gw;grab.height=gh;gctx.drawImage(v,0,0,gw,gh);
+        var r=await pdet(gctx.getImageData(0,0,gw,gh));r.forEach(function(x){pres(x,0,0,q);});
+        var cx0=Math.round(vw*0.15),cy0=Math.round(vh*0.15),cw0=Math.round(vw*0.7),ch0=Math.round(vh*0.7);zc.width=cw0;zc.height=ch0;zctx.drawImage(v,cx0,cy0,cw0,ch0,0,0,cw0,ch0);
+        var rc=await pdet(zctx.getImageData(0,0,cw0,ch0));rc.forEach(function(x){pres(x,cx0,cy0,1);});
+        var cs=candidates.slice(0,4);for(var ci=0;ci<cs.length&&poly;ci++){var cb=cs[ci],sc=Math.min(3,Math.max(1,900/Math.max(cb.w,cb.h))),cw=Math.max(8,Math.round(cb.w*sc)),ch=Math.max(8,Math.round(cb.h*sc));zc.width=cw;zc.height=ch;zctx.drawImage(v,cb.x,cb.y,cb.w,cb.h,0,0,cw,ch);
+          var rr=await pdet(zctx.getImageData(0,0,cw,ch));rr.forEach(function(x){pres(x,cb.x,cb.y,sc);});}}
       else if(det){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox;hit(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height});});}
       else if(zx){var q=Math.min(1,1280/Math.max(vw,vh));grab.width=Math.round(vw*q);grab.height=Math.round(vh*q);gctx.drawImage(v,0,0,grab.width,grab.height);zxTry(grab,function(a,b2,c2,d2){return {x:a/q,y:b2/q,w:(c2-a)/q,h:(d2-b2)/q};});
         candidates.slice(0,6).forEach(function(b){var s=Math.min(3,Math.max(1,700/Math.max(b.w,b.h)));zc.width=Math.round(b.w*s);zc.height=Math.round(b.h*s);zctx.drawImage(v,b.x,b.y,b.w,b.h,0,0,zc.width,zc.height);
           var mp=function(a,b2,c2,d2){return {x:b.x+a/s,y:b.y+b2/s,w:(c2-a)/s,h:(d2-b2)/s};};
           if(!zxTry(zc,mp)){var r=document.createElement('canvas');r.width=zc.height;r.height=zc.width;var rx=r.getContext('2d');rx.translate(r.width,0);rx.rotate(Math.PI/2);rx.drawImage(zc,0,0);
             var H=zc.height;zxTry(r,function(a,b2,c2,d2){return {x:b.x+b2/s,y:b.y+(H-c2)/s,w:(d2-b2)/s,h:(c2-a)/s};});}});}
-      if(Date.now()-lastCand>(poly?800:1500)){lastCand=Date.now();candidates=findBars(v,vw,vh);}
-    }catch(e){}}
+    }catch(e){ST.err++;ST.last=String(e&&e.message||e).slice(0,40);}
+      try{if(Date.now()-lastCand>(poly?800:1500)){lastCand=Date.now();candidates=findBars(v,vw,vh);}}catch(e){ST.err++;}
+      ST.n++;}
     setTimeout(loop,poly?60:(det?150:350));}
 
+  var eng='';
+  async function loadZx(){msg('Loading backup reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https:/'+'/cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);});
+      if(window.ZXing){var h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);zx=new ZXing.MultiFormatReader();zx.setHints(h);eng='C';msg('');}
+      else msg('Could not load the barcode reader. Check internet and reload.');}
   async function start(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('This browser cannot open the camera. Please use Chrome.');return;}
     var ua=navigator.userAgent,hasDet=false;if('BarcodeDetector' in window){try{var f0=await BarcodeDetector.getSupportedFormats();hasDet=f0.indexOf('ean_13')>=0;}catch(e){}}
     var notChrome=/Android/.test(ua)&&(!/Chrome\/\d/.test(ua)||/SamsungBrowser|OPR|EdgA|UCBrowser|MiuiBrowser|HeyTap|VivoBrowser|OppoBrowser|YaBrowser|Firefox|; wv\)/.test(ua));
-    if(!hasDet){msg('Loading reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https:/'+'/cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);});
-      try{if(window.BarcodeDetectionAPI){var pd=new BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});await pd.detect(new ImageData(8,8));det=pd;poly=true;hasDet=true;}}catch(e){det=null;poly=false;}msg('');}
+    if(!hasDet){msg('Loading reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https:/'+'/cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);setTimeout(ok,8000);});
+      try{if(window.BarcodeDetectionAPI){var pd=new BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});await Promise.race([pd.detect(new ImageData(8,8)),new Promise(function(ok,no){setTimeout(function(){no(new Error('slow'));},8000);})]);det=pd;poly=true;hasDet=true;}}catch(e){det=null;poly=false;}msg('');}
     if(!hasDet&&notChrome&&qs.get('stay')!=='1'){var go=await new Promise(function(ok){var d=document.createElement('div');d.id='chr';
       d.style.cssText='position:fixed;inset:0;background:#111;color:#fff;z-index:99;display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center;font-size:18px';
       d.innerHTML='<div style="font-size:22px;font-weight:bold;margin-bottom:12px">Open in Chrome for fast scanning</div><div style="margin-bottom:24px;color:#ccc">This browser reads barcodes very slowly. Chrome reads many packs at once, even tilted ones.</div>'+
@@ -127,16 +141,14 @@
     var caps={};try{caps=track.getCapabilities?track.getCapabilities():{};}catch(e){}
     var adv=[];if(caps.focusMode&&caps.focusMode.indexOf('continuous')>=0)adv.push({focusMode:'continuous'});
     if(adv.length)track.applyConstraints({advanced:adv}).catch(function(){});
-    if(caps.zoom){var z=document.getElementById('zoom');z.min=caps.zoom.min;z.max=Math.min(caps.zoom.max,4);z.step=caps.zoom.step||0.1;z.value=caps.zoom.min;
+    if(caps.zoom){var z=document.getElementById('zoom');z.min=caps.zoom.min;z.max=Math.min(caps.zoom.max,4);z.step=caps.zoom.step||0.1;var z0=Math.min(Math.max(caps.zoom.min,1.8),z.max);z.value=z0;if(z0>caps.zoom.min)track.applyConstraints({advanced:[{zoom:z0}]}).catch(function(){});
       document.getElementById('zoomRow').style.display='flex';z.oninput=function(){track.applyConstraints({advanced:[{zoom:+z.value}]}).catch(function(){});};}
     var tb=document.getElementById('torch'),on=false;if(!caps.torch)tb.style.display='none';
     tb.onclick=function(){on=!on;track.applyConstraints({advanced:[{torch:on}]}).catch(function(){});tb.style.background=on?'#b7791f':'#333';};
     if(!det&&'BarcodeDetector' in window){try{var f=await BarcodeDetector.getSupportedFormats();var ff=['ean_13','ean_8','upc_a','upc_e'].filter(function(x){return f.indexOf(x)>=0;});if(ff.length)det=new BarcodeDetector({formats:ff});}catch(e){det=null;}}
-    if(!det){msg('Loading backup reader…');await new Promise(function(ok){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s);});
-      if(window.ZXing){var h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);zx=new ZXing.MultiFormatReader();zx.setHints(h);
-        msg('This phone reads one barcode at a time – move slowly over each pack.');setTimeout(function(){msg('');},3500);}
-      else msg('Could not load the barcode reader. Check internet and reload.');}
-    var eg=document.createElement('div');eg.style.cssText='position:fixed;right:6px;bottom:2px;font-size:10px;color:#bbb;z-index:50';eg.textContent='Scanner v4 · '+(poly?'reader B':(det?'reader A':'reader C'));document.body.appendChild(eg);
+    if(!det)await loadZx();
+    if(!eng)eng=poly?'B':(det?'A':'C');var eg=document.createElement('div');eg.id='eng';eg.style.cssText='position:fixed;left:8px;top:58px;font-size:11px;color:#ddd;background:#0008;padding:2px 6px;border-radius:6px;z-index:50';document.body.appendChild(eg);
+    setInterval(function(){eg.textContent='v6 · '+eng+' · '+ST.n+' · '+(eng==='B'?ST.ms+'ms · ':'')+ST.err+'e'+(ST.to?' '+ST.to+'t':'')+(ST.last?' '+ST.last:'');},1000);
     try{if(navigator.wakeLock)navigator.wakeLock.request('screen');}catch(e){}
     requestAnimationFrame(draw);loop();}
 
