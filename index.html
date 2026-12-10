@@ -96,17 +96,17 @@
   async function loop(){if(!running)return;var vw=v.videoWidth,vh=v.videoHeight;
     if(vw){try{
       if(det){var r=await det.detect(v);r.forEach(function(x){var b=x.boundingBox;hit(x.rawValue,{x:b.x,y:b.y,w:b.width,h:b.height});});}
-      else if(zx){grab.width=vw;grab.height=vh;gctx.drawImage(v,0,0);zxTry(grab,function(a,b2,c2,d2){return {x:a,y:b2,w:c2-a,h:d2-b2};});
+      else if(zx){var q=Math.min(1,1280/Math.max(vw,vh));grab.width=Math.round(vw*q);grab.height=Math.round(vh*q);gctx.drawImage(v,0,0,grab.width,grab.height);zxTry(grab,function(a,b2,c2,d2){return {x:a/q,y:b2/q,w:(c2-a)/q,h:(d2-b2)/q};});
         candidates.slice(0,6).forEach(function(b){var s=Math.min(3,Math.max(1,700/Math.max(b.w,b.h)));zc.width=Math.round(b.w*s);zc.height=Math.round(b.h*s);zctx.drawImage(v,b.x,b.y,b.w,b.h,0,0,zc.width,zc.height);
           var mp=function(a,b2,c2,d2){return {x:b.x+a/s,y:b.y+b2/s,w:(c2-a)/s,h:(d2-b2)/s};};
           if(!zxTry(zc,mp)){var r=document.createElement('canvas');r.width=zc.height;r.height=zc.width;var rx=r.getContext('2d');rx.translate(r.width,0);rx.rotate(Math.PI/2);rx.drawImage(zc,0,0);
             var H=zc.height;zxTry(r,function(a,b2,c2,d2){return {x:b.x+b2/s,y:b.y+(H-c2)/s,w:(d2-b2)/s,h:(c2-a)/s};});}});}
-      if(Date.now()-lastCand>700){lastCand=Date.now();candidates=findBars(v,vw,vh);}
+      if(Date.now()-lastCand>1500){lastCand=Date.now();candidates=findBars(v,vw,vh);}
     }catch(e){}}
-    setTimeout(loop,det?60:250);}
+    setTimeout(loop,det?150:350);}
 
   async function start(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('This browser cannot open the camera. Please use Chrome.');return;}
-    try{var st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}});}
+    try{var st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});}
     catch(e){msg('Camera permission is needed. Tap the lock icon in the address bar, allow Camera, then reload.');return;}
     v.srcObject=st;track=st.getVideoTracks()[0];await v.play().catch(function(){});layout();
     var caps={};try{caps=track.getCapabilities?track.getCapabilities():{};}catch(e){}
