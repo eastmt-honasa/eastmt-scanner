@@ -46,7 +46,7 @@
   var qs=new URLSearchParams(location.search),TOKEN=qs.get('t')||'',BACK=qs.get('back')||'',SKIPD={},noteT='';(qs.get('d')||'').split('.').forEach(function(x){if(x)SKIPD[x]=1;});
   var v=document.getElementById('v'),ov=document.getElementById('ov'),ctx=ov.getContext('2d');
   var countEl=document.getElementById('count'),hintEl=document.getElementById('hint'),chips=document.getElementById('chips'),doneB=document.getElementById('done');
-  var Q=qs.get('mode')==='quick',lastOk=0,dupAt=0,dupE='',sendT=null,inflight=false,sentN=0,LK='qs|'+TOKEN;
+  var ONE=qs.get('mode')==='one',Q=qs.get('mode')==='quick'||ONE,lastOk=0,dupAt=0,dupE='',sendT=null,inflight=false,sentN=0,LK='qs|'+TOKEN;
   var seen={},accepted=[],track=null,det=null,poly=false,zx=null,candidates=[],lastCand=0,running=true;
   var grab=document.createElement('canvas'),gctx=grab.getContext('2d',{willReadFrequently:true});
 
@@ -69,6 +69,7 @@
   function qhit(raw,box,L){var e=norm(raw),now=Date.now();if(!e||!eanOk(e))return;if(L<140){smallP=now;return;}if(now-lastOk<900)return;
     var s=seen[e]||(seen[e]={hits:0});if(now-s.at>1500)s.hits=0;s.hits++;s.box=box;s.at=now;
     var need=eng==='A'?(/^890/.test(e)?1:2):(/^890/.test(e)?2:3);if(s.hits<need)return;s.hits=0;
+    if(ONE){accepted=[e];lastOk=now;beep();buzz(90);document.getElementById('last').textContent='✓ Read – opening the results…';running=false;try{track&&track.stop();}catch(x){}location.href=BACK+(BACK.indexOf('?')>=0?'&':'?')+'ls='+encodeURIComponent(TOKEN)+'&e='+e+'&one=1';return;}
     var why=accepted.indexOf(e)>=0?'✓ Already scanned – show the next pack':(/^(8904417|8906087)/.test(e)?'Our own product – skip it':(SKIPD[e]?'✓ Already recorded in this store this month – next pack':''));
     if(why){if(dupE!==e||now-dupAt>2500){dupE=e;dupAt=now;noteT=why;buzz(25);}return;}
     if(twin(e))return;
@@ -111,7 +112,7 @@
     [[a.x,a.y,1,1],[a.x+a.w,a.y,-1,1],[a.x,a.y+a.h,1,-1],[a.x+a.w,a.y+a.h,-1,-1]].forEach(function(c){ctx.moveTo(c[0]+c[2]*L,c[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(c[0],c[1]+c[3]*L);});ctx.stroke();
     ctx.strokeStyle='#ff3b3b99';ctx.lineWidth=2*devicePixelRatio;ctx.beginPath();ctx.moveTo(a.x+a.w*0.06,a.y+a.h/2);ctx.lineTo(a.x+a.w*0.94,a.y+a.h/2);ctx.stroke();
     var le=document.getElementById('last');le.style.top=((a.y+a.h)/devicePixelRatio+10)+'px';if(dup&&!ok)le.textContent=noteT||'✓ Done – show the next pack';else if(now-lastOk>2500)le.textContent='';
-    hintEl.textContent=now-smallP<800?'Barcode too small – move a little closer':'Hold ONE barcode inside the box. It reads by itself.';}
+    hintEl.textContent=now-smallP<800?'Barcode too small – move a little closer':(ONE?'Hold the product barcode inside the box.':'Hold ONE barcode inside the box. It reads by itself.');}
 
   function layout(){var r=v.getBoundingClientRect();ov.width=r.width*devicePixelRatio;ov.height=r.height*devicePixelRatio;}
   function toScreen(b){var vw=v.videoWidth,vh=v.videoHeight,W=ov.width,H=ov.height;if(!vw)return null;var s=Math.max(W/vw,H/vh),ox=(W-vw*s)/2,oy=(H-vh*s)/2;
