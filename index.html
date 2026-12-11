@@ -43,7 +43,7 @@
 <div id="sent"></div><div id="tap">Tap anywhere to start scanning</div>
 <script>
 (function(){
-  var qs=new URLSearchParams(location.search),TOKEN=qs.get('t')||'',BACK=qs.get('back')||'';
+  var qs=new URLSearchParams(location.search),TOKEN=qs.get('t')||'',BACK=qs.get('back')||'',SKIPD={},noteT='';(qs.get('d')||'').split('.').forEach(function(x){if(x)SKIPD[x]=1;});
   var v=document.getElementById('v'),ov=document.getElementById('ov'),ctx=ov.getContext('2d');
   var countEl=document.getElementById('count'),hintEl=document.getElementById('hint'),chips=document.getElementById('chips'),doneB=document.getElementById('done');
   var Q=qs.get('mode')==='quick',lastOk=0,dupAt=0,dupE='',sendT=null,inflight=false,sentN=0,LK='qs|'+TOKEN;
@@ -69,12 +69,13 @@
   function qhit(raw,box,L){var e=norm(raw),now=Date.now();if(!e||!eanOk(e))return;if(L<140){smallP=now;return;}if(now-lastOk<900)return;
     var s=seen[e]||(seen[e]={hits:0});if(now-s.at>1500)s.hits=0;s.hits++;s.box=box;s.at=now;
     var need=eng==='A'?(/^890/.test(e)?1:2):(/^890/.test(e)?2:3);if(s.hits<need)return;s.hits=0;
-    if(accepted.indexOf(e)>=0){if(dupE!==e||now-dupAt>2500){dupE=e;dupAt=now;buzz(25);}return;}
+    var why=accepted.indexOf(e)>=0?'✓ Already scanned – show the next pack':(/^(8904417|8906087)/.test(e)?'Our own product – skip it':(SKIPD[e]?'✓ Already recorded in this store this month – next pack':''));
+    if(why){if(dupE!==e||now-dupAt>2500){dupE=e;dupAt=now;noteT=why;buzz(25);}return;}
     if(twin(e))return;
     accepted.push(e);lastOk=now;beep();buzz(90);lsQ();qui(e);qsend();}
-  function qui(e){countEl.textContent=accepted.length;doneB.textContent='Back to app – '+accepted.length+' pack'+(accepted.length===1?'':'s');
+  function qui(e){countEl.textContent=accepted.length;doneB.textContent='Back to app – '+accepted.length+' new pack'+(accepted.length===1?'':'s');
     if(e){var c=document.createElement('span');c.className='chip';c.textContent='✓ '+e.slice(-6);chips.insertBefore(c,chips.firstChild);
-      document.getElementById('last').textContent='✓ Pack '+accepted.length+' read';}}
+      document.getElementById('last').textContent='✓ New pack '+accepted.length+' read';}}
   function qsend(){clearTimeout(sendT);if(inflight||!BACK||!TOKEN)return;var todo=accepted.slice(sentN);if(!todo.length)return;inflight=true;
     var u=BACK+(BACK.indexOf('?')>=0?'&':'?')+'ls='+encodeURIComponent(TOKEN)+'&e='+todo.join('.')+'&q=1';
     fetch(u,{mode:'no-cors',cache:'no-store',credentials:'include'}).then(function(){sentN+=todo.length;inflight=false;lsQ();if(accepted.length>sentN)qsend();},function(){inflight=false;sendT=setTimeout(qsend,4000);});}
@@ -109,7 +110,7 @@
     ctx.strokeStyle=ok?'#2ee06a':(dup?'#ffd84d':'#ffffff');ctx.lineWidth=5*devicePixelRatio;ctx.beginPath();
     [[a.x,a.y,1,1],[a.x+a.w,a.y,-1,1],[a.x,a.y+a.h,1,-1],[a.x+a.w,a.y+a.h,-1,-1]].forEach(function(c){ctx.moveTo(c[0]+c[2]*L,c[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(c[0],c[1]+c[3]*L);});ctx.stroke();
     ctx.strokeStyle='#ff3b3b99';ctx.lineWidth=2*devicePixelRatio;ctx.beginPath();ctx.moveTo(a.x+a.w*0.06,a.y+a.h/2);ctx.lineTo(a.x+a.w*0.94,a.y+a.h/2);ctx.stroke();
-    var le=document.getElementById('last');le.style.top=((a.y+a.h)/devicePixelRatio+10)+'px';if(dup&&!ok)le.textContent='✓ Done – show the next pack';else if(now-lastOk>2500&&le.textContent.indexOf('✓ Done')===0)le.textContent='';
+    var le=document.getElementById('last');le.style.top=((a.y+a.h)/devicePixelRatio+10)+'px';if(dup&&!ok)le.textContent=noteT||'✓ Done – show the next pack';else if(now-lastOk>2500)le.textContent='';
     hintEl.textContent=now-smallP<800?'Barcode too small – move a little closer':'Hold ONE barcode inside the box. It reads by itself.';}
 
   function layout(){var r=v.getBoundingClientRect();ov.width=r.width*devicePixelRatio;ov.height=r.height*devicePixelRatio;}
@@ -203,7 +204,7 @@
     if(!det&&'BarcodeDetector' in window){try{var f=await BarcodeDetector.getSupportedFormats();var ff=['ean_13','ean_8','upc_a','upc_e'].filter(function(x){return f.indexOf(x)>=0;});if(ff.length)det=new BarcodeDetector({formats:ff});}catch(e){det=null;}}
     if(!det)await loadZx();
     if(!eng)eng=poly?'B':(det?'A':'C');var eg=document.createElement('div');eg.id='eng';eg.style.cssText='position:fixed;left:8px;top:58px;font-size:11px;color:#ddd;background:#0008;padding:2px 6px;border-radius:6px;z-index:50';document.body.appendChild(eg);
-    setInterval(function(){eg.textContent='v8'+(Q?'Q':'')+' · '+eng+' · '+ST.n+' · '+(eng==='B'?ST.ms+'ms · ':'')+ST.err+'e'+(ST.to?' '+ST.to+'t':'')+(ST.last?' '+ST.last:'')+(Q?' · L:'+(LZ.ok||'…')+(LZ.on&&LZ.b!=null?' b'+LZ.b:''):'');},1000);
+    setInterval(function(){eg.textContent='v9'+(Q?'Q':'')+' · '+eng+' · '+ST.n+' · '+(eng==='B'?ST.ms+'ms · ':'')+ST.err+'e'+(ST.to?' '+ST.to+'t':'')+(ST.last?' '+ST.last:'')+(Q?' · L:'+(LZ.ok||'…')+(LZ.on&&LZ.b!=null?' b'+LZ.b:''):'');},1000);
     try{if(navigator.wakeLock)navigator.wakeLock.request('screen');}catch(e){}
     if(Q){document.getElementById('clear').style.display='none';try{var o=JSON.parse(localStorage.getItem(LK)||'null');if(o&&Date.now()-o.t<6*3600000){accepted=o.a||[];sentN=Math.min(o.n||0,accepted.length);accepted.forEach(function(e){qui(e);});document.getElementById('last').textContent='';}}catch(e){}qui();if(accepted.length>sentN)qsend();
       var tp=document.getElementById('tap');tp.style.display='flex';tp.onclick=function(){tp.style.display='none';beep();buzz(20);};}
